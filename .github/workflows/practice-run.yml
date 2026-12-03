@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       practice:
-        description: 'Номер практики (1=smoke, 5=e2e, 6=load-smoke)'
+        description: 'Номер практики (1=smoke, 5=e2e, 6=integration-tests)'
         required: true
         type: choice
         options:
@@ -182,62 +182,34 @@ jobs:
       if: always()
       run: docker compose down -v
 
-  load-smoke:
+  integration-tests:
     if: github.event.inputs.practice == '6'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
 
-    - name: Normalize GHCR namespace to lowercase
-      run: echo "GHCR_USER=${OWNER,,}" >> "$GITHUB_ENV"
-      env:
-        OWNER: ${{ github.repository_owner }}
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: 'maven'
 
-    - name: Create .env file
-      run: cp .env.example .env
+    # Интеграционные тесты выполняются maven-failsafe на фазе verify через
+    # профиль integration-tests. PostgreSQL и RabbitMQ поднимаются Testcontainers,
+    # поэтому отдельная docker-compose-сборка не требуется.
+    - name: Run integration tests (first pass)
+      run: mvn -f services/pom.xml -Pintegration-tests verify
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+    - name: Run integration tests (second pass — determinism)
+      run: mvn -f services/pom.xml -Pintegration-tests verify
 
-    - name: Build Docker images
-      run: docker compose build
-      env:
-        GHCR_USER: ${{ env.GHCR_USER }}
-
-    - name: Start all services
-      run: docker compose up -d
-      env:
-        GHCR_USER: ${{ env.GHCR_USER }}
-
-    - name: Wait for services
-      run: |
-        for i in {1..60}; do
-          if curl -s http://localhost:8080/health > /dev/null 2>&1; then break; fi
-          sleep 5
-        done
-        sleep 15
-
-    - name: Generate test cards
-      run: |
-        curl -X POST http://localhost:8080/api/cards/generate \
-          -H "Content-Type: application/json" \
-          -d '{"count":100,"bins":["400000","400001","400002","400003","400004"]}'
-
-    - name: Run load smoke script (CI smoke check — 10 transactions only)
-      env:
-        LOAD_COUNT: 10
-      run: |
-        if [ -f scripts/load-smoke.sh ]; then
-          chmod +x scripts/load-smoke.sh && ./scripts/load-smoke.sh
-        else
-          echo "⚠️ scripts/load-smoke.sh not found — skipping load test"
-        fi
-
-    - name: Show logs on failure
-      if: failure()
-      run: docker compose logs --tail=100
-
-    - name: Cleanup
+    - name: Upload integration test reports
       if: always()
-      run: docker compose down -v
+      uses: actions/upload-artifact@v4
+      with:
+        name: integration-test-reports
+        path: |
+          services/**/target/failsafe-reports/
+          services/integration-tests/target/it-logs/
