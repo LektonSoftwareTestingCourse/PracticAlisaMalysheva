@@ -153,6 +153,21 @@
                 <module>notification-service</module>
             </modules>
         </profile>
+
+        <!-- Профиль для практики 6: собирает сервисы цепочки и модуль
+             интеграционных тестов (тесты выполняются только на фазе verify,
+             через maven-failsafe). -->
+        <profile>
+            <id>integration-tests</id>
+            <modules>
+                <module>common</module>
+                <module>card-management</module>
+                <module>switch</module>
+                <module>authorization</module>
+                <module>transaction-logger</module>
+                <module>integration-tests</module>
+            </modules>
+        </profile>
     </profiles>
 
 
@@ -237,6 +252,26 @@
                             </path>
                         </annotationProcessorPaths>
                     </configuration>
+                </plugin>
+                <!-- Интеграционные тесты  выполняются maven-failsafe на фазе verify.
+                     Модули подключают плагин без указания версии; версия наследуется
+                     из spring-boot-starter-parent. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <configuration>
+                        <includes>
+                            <include>**/*IT.java</include>
+                        </includes>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <goals>
+                                <goal>integration-test</goal>
+                                <goal>verify</goal>
+                            </goals>
+                        </execution>
+                    </executions>
                 </plugin>
             </plugins>
         </pluginManagement>
